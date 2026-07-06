@@ -1,95 +1,259 @@
-# datetime and timezone handling, JWT encoding/decoding, password hashing
-# timedelta for token expiration, HTTP exceptions for auth errors
-from datetime import datetime, timedelta, timezone
+"""
+Security utilities for password hashing and JWT authentication.
 
-# Any for JWT payload typing
+Responsibilities:
+- Password hashing & verification
+- Access token creation
+- Refresh token creation
+- JWT decoding & validation
+"""
+
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-# HTTPException and status are used when raise authentication errors
 from fastapi import HTTPException, status
-
-# JWTError and jwt from python-jose for handling jwt tokens
 from jose import JWTError, jwt
-
-# PasswordHash from pwdlib for secure password hashing
 from pwdlib import PasswordHash
 
 from app.core.config import settings
 
-# Password Hashing (Argon2) - recommended for secure password storage
+# ---------------------------------------------------------------------
+# Password Hashing
+# ---------------------------------------------------------------------
+
 password_hash = PasswordHash.recommended()
 
-# Security utilities for password hashing and JWT token management
+
 def hash_password(password: str) -> str:
+    """
+    Hash a plain-text password using Argon2.
+    """
     return password_hash.hash(password)
 
-# Verify password against stored hash
+
 def verify_password(
     plain_password: str,
     hashed_password: str,
 ) -> bool:
     """
-    Verify password against stored hash.
+    Verify a plain-text password against its stored hash.
     """
     return password_hash.verify(
         plain_password,
         hashed_password,
     )
 
-# Create JWT access token with user information and expiration
+
+# ---------------------------------------------------------------------
+# JWT Token Creation
+# ---------------------------------------------------------------------
+
+
+def _create_token(
+    *,
+    user_id: str,
+    email: str,
+    role: str,
+    expires_delta: timedelta,
+    token_type: str,
+) -> str:
+    """
+    Internal helper to generate JWT tokens.
+    """
+
+    now = datetime.now(timezone.utc)
+    expire = now + expires_delta
+
+    payload: dict[str, Any] = {
+        "sub": email,
+        "user_id": user_id,
+        "role": role,
+        "type": token_type,
+        "iss": settings.JWT_ISSUER,
+        "aud": settings.JWT_AUDIENCE,
+        "iat": now,
+        "nbf": now,
+        "exp": expire,
+    }
+
+    return jwt.encode(
+        payload,
+        settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+
 def create_access_token(
     user_id: str,
     email: str,
     role: str,
 ) -> str:
     """
-    Create JWT access token.
+    Create a JWT access token.
     """
 
-    expire = (
-        datetime.now(timezone.utc)
-        + timedelta(
+    return _create_token(
+        user_id=user_id,
+        email=email,
+        role=role,
+        expires_delta=timedelta(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
-        )
+        ),
+        token_type="access",
     )
 
-    payload = {
-        "sub": email,
-        "user_id": user_id,
-        "role": role,
-        "iss": settings.JWT_ISSUER,
-        "aud": settings.JWT_AUDIENCE,
-        "exp": expire,
-    }
 
-    return jwt.encode(
-        payload,
-        settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM,
+def create_refresh_token(
+    user_id: str,
+    email: str,
+    role: str,
+) -> str:
+    """
+    Create a JWT refresh token.
+    """
+
+    return _create_token(
+        user_id=user_id,
+        email=email,
+        role=role,
+        expires_delta=timedelta(
+            days=settings.REFRESH_TOKEN_EXPIRE_DAYS
+        ),
+        token_type="refresh",
     )
 
-# Decode and validate JWT token, ensuring compatibility with NestJS JWT configuration
-def decode_access_token(
+
+# ---------------------------------------------------------------------
+# JWT Token Validation
+# ---------------------------------------------------------------------
+
+
+def decode_token(
     token: str,
 ) -> dict[str, Any]:
     """
-    Decode and validate JWT token.
-    Compatible with NestJS JWT configuration.
+    Decode and validate a JWT token.
+
+    Compatible with both FastAPI and NestJS authentication.
     """
 
     try:
         payload = jwt.decode(
             token,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM],
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
             issuer=settings.JWT_ISSUER,
             audience=settings.JWT_AUDIENCE,
         )
 
         return payload
 
-    except JWTError:
+    except JWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
+            detail="Invalid or expired token.",
+            headers={
+                "WWW-Authenticate": "Bearer",
+            },
+        ) from exc
+
+
+def decode_access_token(
+    token: str,
+) -> dict[str, Any]:
+    """
+    Decode and validate an access token.
+    """
+
+    payload = decode_token(token)
+
+    if payload.get("type") != "access":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid access token.",
+            headers={
+                "WWW-Authenticate": "Bearer",
+            },
         )
+
+    return payload
+
+
+def decode_refresh_token(
+    token: str,
+) -> dict[str, Any]:
+    """
+    Decode and validate a refresh token.
+    """
+
+    payload = decode_token(token)
+
+    if payload.get("type") != "refresh":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token.",
+            headers={
+                "WWW-Authenticate": "Bearer",
+            },
+        )
+
+    return payload
+
+
+# ---------------------------------------------------------------------
+# Helper Functions
+# ---------------------------------------------------------------------
+
+
+def get_token_subject(
+    payload: dict[str, Any],
+) -> str:
+    """
+    Return the token subject (email).
+    """
+
+    subject = payload.get("sub")
+
+    if not subject:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token subject missing.",
+        )
+
+    return str(subject)
+
+
+def get_token_user_id(
+    payload: dict[str, Any],
+) -> str:
+    """
+    Return the authenticated user's ID.
+    """
+
+    user_id = payload.get("user_id")
+
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User ID missing from token.",
+        )
+
+    return str(user_id)
+
+
+def get_token_role(
+    payload: dict[str, Any],
+) -> str:
+    """
+    Return the authenticated user's role.
+    """
+
+    role = payload.get("role")
+
+    if not role:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User role missing from token.",
+        )
+
+    return str(role)
