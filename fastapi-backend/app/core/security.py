@@ -10,10 +10,12 @@ Responsibilities:
 
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from uuid import uuid4
 
 from fastapi import HTTPException, status
 from jose import JWTError, jwt
 from pwdlib import PasswordHash
+from app.constants import security
 
 from app.core.config import settings
 
@@ -64,17 +66,18 @@ def _create_token(
     now = datetime.now(timezone.utc)
     expire = now + expires_delta
 
-    payload: dict[str, Any] = {
-        "sub": email,
-        "user_id": user_id,
-        "role": role,
-        "type": token_type,
-        "iss": settings.JWT_ISSUER,
-        "aud": settings.JWT_AUDIENCE,
-        "iat": now,
-        "nbf": now,
-        "exp": expire,
-    }
+    payload = {
+    security.CLAIM_SUB: email,
+    security.CLAIM_USER_ID: user_id,
+    security.CLAIM_ROLE: role,
+    security.CLAIM_TYPE: token_type,
+    security.CLAIM_ISSUER: settings.JWT_ISSUER,
+    security.CLAIM_AUDIENCE: settings.JWT_AUDIENCE,
+    security.CLAIM_ISSUED_AT: now,
+    security.CLAIM_NOT_BEFORE: now,
+    security.CLAIM_EXPIRES_AT: expire,
+    security.CLAIM_JWT_ID: str(uuid4()),
+}
 
     return jwt.encode(
         payload,
@@ -99,7 +102,7 @@ def create_access_token(
         expires_delta=timedelta(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         ),
-        token_type="access",
+        token_type=security.ACCESS_TOKEN,
     )
 
 
