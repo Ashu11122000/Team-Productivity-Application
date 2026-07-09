@@ -1,93 +1,112 @@
 """
-Database configuration for the Team Productivity Platform.
+Database session configuration for the Team Productivity Platform.
 
 Responsibilities:
-- Create and manage the SQLAlchemy engine.
-- Provide database sessions to FastAPI routes and services.
-- Support PostgreSQL connectivity.
-- Enable connection pooling for production workloads.
-- Serve FastAPI-owned modules:
-    - Authentication
-    - Users 
-    - Notes
-    - Open Library integrations
-    
+- Create and configure the SQLAlchemy engine
+- Manage database sessions
+- Provide FastAPI database dependencies
+- Configure connection pooling
+- Support PostgreSQL via SQLAlchemy 2.x
+
 Architecture:
-    Next.js Frontend
+
+    Next.js
         ↓
     FastAPI
         ↓
     SQLAlchemy ORM
         ↓
     PostgreSQL
-    
-NestJS may connect to the same PostgreSQL instance using its own ORM (TypeORM/Prisma) but does not depend on this module.
+
+This module is shared by:
+- Authentication
+- Users
+- Notes
+- Future FastAPI modules
 """
 
-# Generator for type hinting, quote_plus for URL encoding, SQLAlchemy imports for engine and session management
+from __future__ import annotations
+
 from collections.abc import Generator
 
-# quote_plus for URL encoding, SQLAlchemy imports for engine and session management
-from urllib.parse import quote_plus
-
-# create_engine for creating the SQLAlchemy engine, Session and sessionmaker for managing database sessions
 from sqlalchemy import create_engine
-
-# Session and sessionmaker for managing database sessions
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-# Importing settings from the core configuration to access database credentials and other configurations
 from app.core.config import settings
+from app.core.logging import get_logger
 
-# Database password is URL-encoded to ensure special characters do not break the connection string
-password = quote_plus(settings.DB_PASSWORD)
+logger = get_logger(__name__)
 
-# Constructing the DATABASE_URL using the settings from the configuration, ensuring compatibility with SQLAlchemy and PostgreSQL
-DATABASE_URL = (
-    f"postgresql+psycopg2://{settings.DB_USER}:{password}"
-    f"@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
-)
+# =============================================================================
+# SQLAlchemy Engine
+# =============================================================================
 
-# Debugging output to verify the constructed DATABASE_URL
-print("=" * 80)
-print("DATABASE_URL =", DATABASE_URL)
-print("=" * 80)
-
-# SQLAlchemy Engine for managing database connections, with connection pooling and other performance optimizations
-engine = create_engine(
-    DATABASE_URL,
+engine: Engine = create_engine(
+    settings.DATABASE_URL,
+    echo=settings.APP_DEBUG,
     pool_pre_ping=True,
     pool_size=10,
     max_overflow=20,
     pool_recycle=3600,
-    echo=settings.DEBUG,
+    pool_timeout=30,
 )
 
-# Session Factory for creating new database sessions, with autocommit and autoflush disabled for transaction safety
+# =============================================================================
+# Session Factory
+# =============================================================================
+
 SessionLocal = sessionmaker(
     bind=engine,
-    autocommit=False,    # Used for transaction safety
-    autoflush=False,    # Used for transaction safety
+    autocommit=False,
+    autoflush=False,
     expire_on_commit=False,
 )
 
-# Dependency used in FastAPI routes to provide a database session for each request, ensures proper cleanup and transaction management
-def get_db() -> Generator[Session, None, None]: 
+# =============================================================================
+# FastAPI Database Dependency
+# =============================================================================
+
+def get_db() -> Generator[Session, None, None]:
     """
-    FastAPI database dependency.
-    
+    Provide a SQLAlchemy database session.
+
     Usage:
         db: Session = Depends(get_db)
-        
-    Ensures:
-        - Session creation per request
-        - Automatic cleanup
-        - Transaction safety
+
+    Guarantees:
+    - One session per request
+    - Automatic rollback on failure
+    - Automatic cleanup
     """
-    db = SessionLocal()
-    
-    try: 
-        yield db     # yield the session to the route handler, allowing it to perform database operations
-        
+
+    db: Session = SessionLocal()
+
+    try:
+        yield db
+
+    except Exception:
+        logger.exception("Database transaction rolled back.")
+        db.rollback()
+        raise
+
     finally:
         db.close()
+
+
+# =============================================================================
+# Helper Functions
+# =============================================================================
+
+def get_session() -> Session:
+    """
+    Create and return a standalone SQLAlchemy session.
+
+    Useful for:
+    - Background tasks
+    - Celery workers
+    - CLI scripts
+    - Scheduled jobs
+    """
+
+    return SessionLocal()
