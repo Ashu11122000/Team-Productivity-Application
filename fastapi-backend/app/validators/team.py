@@ -1,0 +1,558 @@
+"""
+Team validation utilities.
+
+This module contains validation helpers for team-related operations.
+
+Responsibilities
+----------------
+- Team name validation
+- Slug validation
+- Description validation
+- Color validation
+- Logo URL validation
+- Team UUID validation
+- Workspace UUID validation
+- Owner UUID validation
+- Member UUID validation
+- Visibility validation
+- Search validation
+
+Validators remain framework-agnostic and raise only ValueError.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any
+from typing import Iterable
+from uuid import UUID
+
+from app.validators.common import CommonValidator
+
+
+class TeamValidator(CommonValidator):
+    """
+    Validator for team-related data.
+    """
+
+    DEFAULT_NAME_MIN_LENGTH = 2
+    DEFAULT_NAME_MAX_LENGTH = 100
+
+    DEFAULT_SLUG_MIN_LENGTH = 2
+    DEFAULT_SLUG_MAX_LENGTH = 120
+
+    DEFAULT_DESCRIPTION_MAX_LENGTH = 3000
+
+    DEFAULT_MAX_MEMBERS = 500
+
+    DEFAULT_MAX_KEYWORDS = 50
+
+    # ---------------------------------------------------------
+    # Name
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_name(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Validate team name.
+        """
+
+        return cls.validate_title(
+            value,
+            field_name="Team name",
+            min_length=cls.DEFAULT_NAME_MIN_LENGTH,
+            max_length=cls.DEFAULT_NAME_MAX_LENGTH,
+        )
+
+    # ---------------------------------------------------------
+    # Slug
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_slug(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Validate team slug.
+        """
+
+        value = cls.validate_length(
+            value,
+            field_name="Team slug",
+            min_length=cls.DEFAULT_SLUG_MIN_LENGTH,
+            max_length=cls.DEFAULT_SLUG_MAX_LENGTH,
+        )
+
+        return super().validate_slug(
+            value,
+            field_name="Team slug",
+        )
+
+    # ---------------------------------------------------------
+    # Description
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_description(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Validate team description.
+        """
+
+        return super().validate_description(
+            value,
+            field_name="Team description",
+            max_length=cls.DEFAULT_DESCRIPTION_MAX_LENGTH,
+        )
+
+    # ---------------------------------------------------------
+    # Color
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_color(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Validate team color.
+        """
+
+        return cls.validate_hex_color(
+            value,
+            field_name="Team color",
+        )
+
+    # ---------------------------------------------------------
+    # URLs
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_logo_url(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Validate team logo URL.
+        """
+
+        return cls.validate_url(
+            value,
+            field_name="Team logo URL",
+        )
+
+    # ---------------------------------------------------------
+    # UUID Validators
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_team_id(
+        cls,
+        value: UUID | str,
+    ) -> UUID:
+        """
+        Validate team UUID.
+        """
+
+        return cls.validate_uuid(
+            value,
+            field_name="Team ID",
+        )
+
+    @classmethod
+    def validate_workspace_id(
+        cls,
+        value: UUID | str,
+    ) -> UUID:
+        """
+        Validate workspace UUID.
+        """
+
+        return cls.validate_uuid(
+            value,
+            field_name="Workspace ID",
+        )
+
+    @classmethod
+    def validate_owner_id(
+        cls,
+        value: UUID | str,
+    ) -> UUID:
+        """
+        Validate team owner UUID.
+        """
+
+        return cls.validate_uuid(
+            value,
+            field_name="Owner ID",
+        )
+
+    @classmethod
+    def validate_member_id(
+        cls,
+        value: UUID | str,
+    ) -> UUID:
+        """
+        Validate team member UUID.
+        """
+
+        return cls.validate_uuid(
+            value,
+            field_name="Member ID",
+        )
+
+    # ---------------------------------------------------------
+    # Collections
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_member_ids(
+        cls,
+        values: Iterable[UUID | str],
+    ) -> list[UUID]:
+        """
+        Validate member UUID collection.
+        """
+
+        members = cls.validate_uuid_list(
+            values,
+            field_name="Team members",
+            min_items=1,
+        )
+
+        cls.validate_collection(
+            members,
+            field_name="Team members",
+            min_items=1,
+            max_items=cls.DEFAULT_MAX_MEMBERS,
+        )
+
+        return members
+
+    @classmethod
+    def validate_team_ids(
+        cls,
+        values: Iterable[UUID | str],
+    ) -> list[UUID]:
+        """
+        Validate team UUID collection.
+        """
+
+        return cls.validate_uuid_list(
+            values,
+            field_name="Team IDs",
+            min_items=1,
+        )
+
+    # ---------------------------------------------------------
+    # Visibility
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_visibility(
+        cls,
+        value: Any,
+        *,
+        enum_class: type[Enum],
+    ) -> Enum:
+        """
+        Validate team visibility enum.
+        """
+
+        return cls.validate_enum(
+            value,
+            enum_class=enum_class,
+            field_name="Team visibility",
+        )
+
+    # ---------------------------------------------------------
+    # Search
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_search_query(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Validate search query.
+        """
+
+        return cls.validate_length(
+            cls.normalize_string(value),
+            field_name="Search query",
+            min_length=1,
+            max_length=255,
+        )
+
+    # ---------------------------------------------------------
+    # Keywords
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_keywords(
+        cls,
+        values: Iterable[str],
+    ) -> list[str]:
+        """
+        Validate team keywords.
+        """
+
+        return super().validate_keywords(
+            values,
+            min_items=1,
+            max_items=cls.DEFAULT_MAX_KEYWORDS,
+            max_length=50,
+        )
+        
+            # ---------------------------------------------------------
+    # Settings
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_settings(
+        cls,
+        settings: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Validate team settings mapping.
+        """
+
+        return cls.validate_non_empty_mapping(
+            settings,
+            field_name="Team settings",
+        )
+
+    # ---------------------------------------------------------
+    # Payload Helpers
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_create_payload(
+        cls,
+        *,
+        name: str,
+        slug: str,
+        workspace_id: UUID | str,
+        owner_id: UUID | str,
+        description: str = "",
+        color: str = "#3B82F6",
+        logo_url: str | None = None,
+        member_ids: Iterable[UUID | str] | None = None,
+        settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Validate team creation payload.
+        """
+
+        payload: dict[str, Any] = {
+            "name": cls.validate_name(name),
+            "slug": cls.validate_slug(slug),
+            "workspace_id": cls.validate_workspace_id(
+                workspace_id,
+            ),
+            "owner_id": cls.validate_owner_id(
+                owner_id,
+            ),
+            "description": cls.validate_description(
+                description,
+            ),
+            "color": cls.validate_color(color),
+        }
+
+        if logo_url is not None:
+            payload["logo_url"] = cls.validate_logo_url(
+                logo_url,
+            )
+
+        if member_ids is not None:
+            payload["member_ids"] = (
+                cls.validate_member_ids(
+                    member_ids,
+                )
+            )
+
+        if settings is not None:
+            payload["settings"] = (
+                cls.validate_settings(
+                    settings,
+                )
+            )
+
+        return payload
+
+    @classmethod
+    def validate_update_payload(
+        cls,
+        *,
+        name: str | None = None,
+        slug: str | None = None,
+        description: str | None = None,
+        color: str | None = None,
+        logo_url: str | None = None,
+        workspace_id: UUID | str | None = None,
+        owner_id: UUID | str | None = None,
+        member_ids: Iterable[UUID | str] | None = None,
+        settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Validate partial team update payload.
+        """
+
+        payload: dict[str, Any] = {}
+
+        if name is not None:
+            payload["name"] = cls.validate_name(name)
+
+        if slug is not None:
+            payload["slug"] = cls.validate_slug(slug)
+
+        if description is not None:
+            payload["description"] = (
+                cls.validate_description(
+                    description,
+                )
+            )
+
+        if color is not None:
+            payload["color"] = cls.validate_color(
+                color,
+            )
+
+        if logo_url is not None:
+            payload["logo_url"] = (
+                cls.validate_logo_url(
+                    logo_url,
+                )
+            )
+
+        if workspace_id is not None:
+            payload["workspace_id"] = (
+                cls.validate_workspace_id(
+                    workspace_id,
+                )
+            )
+
+        if owner_id is not None:
+            payload["owner_id"] = (
+                cls.validate_owner_id(
+                    owner_id,
+                )
+            )
+
+        if member_ids is not None:
+            payload["member_ids"] = (
+                cls.validate_member_ids(
+                    member_ids,
+                )
+            )
+
+        if settings is not None:
+            payload["settings"] = (
+                cls.validate_settings(
+                    settings,
+                )
+            )
+
+        return payload
+
+    # ---------------------------------------------------------
+    # Normalization Helpers
+    # ---------------------------------------------------------
+
+    @classmethod
+    def normalize_name(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Normalize team name.
+        """
+
+        return cls.normalize_string(value)
+
+    @classmethod
+    def normalize_slug(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Normalize team slug.
+        """
+
+        return cls.validate_slug(
+            cls.normalize_string(value).lower(),
+        )
+
+    @classmethod
+    def normalize_keywords(
+        cls,
+        values: Iterable[str],
+    ) -> list[str]:
+        """
+        Normalize team keywords.
+        """
+
+        return [
+            cls.normalize_string(keyword)
+            for keyword in values
+        ]
+
+    # ---------------------------------------------------------
+    # Generic Helpers
+    # ---------------------------------------------------------
+
+    @classmethod
+    def validate_identifier(
+        cls,
+        value: str,
+    ) -> str:
+        """
+        Validate team identifier.
+        """
+
+        return super().validate_identifier(
+            value,
+            field_name="Team identifier",
+            min_length=2,
+            max_length=100,
+        )
+
+    @classmethod
+    def validate_team_names(
+        cls,
+        values: Iterable[str],
+    ) -> list[str]:
+        """
+        Validate collection of team names.
+        """
+
+        names = [
+            cls.validate_name(name)
+            for name in values
+        ]
+
+        cls.validate_collection(
+            names,
+            field_name="Team names",
+            min_items=1,
+            max_items=100,
+        )
+
+        cls.ensure_unique(
+            names,
+            field_name="Team names",
+        )
+
+        return names
+
+
+__all__ = [
+    "TeamValidator",
+]
